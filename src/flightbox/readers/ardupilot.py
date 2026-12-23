@@ -9,8 +9,6 @@ pymavlink already applies the scaling that is part of the field format, such as 
 
 from __future__ import annotations
 
-import contextlib
-import io
 import math
 import re
 from array import array
@@ -40,6 +38,7 @@ from flightbox.model import (
     Vehicle,
     VibrationTrack,
 )
+from flightbox.readers.quiet import silenced
 from flightbox.readers.table import (
     Clock,
     Table,
@@ -155,11 +154,9 @@ def _reader_class() -> Any:
 def _extract(path: Path) -> tuple[_Rows, str | None]:
     reader_class = _reader_class()
 
-    # pymavlink reports corruption by printing; its text is replaced by our own check below.
-    noise = io.StringIO()
     # Created in two steps, so that the file can be closed when __init__ fails half-way.
     reader = reader_class.__new__(reader_class)
-    with contextlib.redirect_stdout(noise), contextlib.redirect_stderr(noise):
+    with silenced():
         try:
             reader.__init__(str(path), zero_time_base=True)
             problem = _structural_problem(reader)

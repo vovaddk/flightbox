@@ -6,8 +6,6 @@ renamed between releases, both names are accepted.
 
 from __future__ import annotations
 
-import contextlib
-import io
 import math
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -15,7 +13,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from pyulog import ULog
 
 from flightbox.errors import DamagedLogError, LogError
 from flightbox.model import (
@@ -36,6 +33,7 @@ from flightbox.model import (
     Vehicle,
     VibrationTrack,
 )
+from flightbox.readers.quiet import silenced
 from flightbox.readers.table import (
     Clock,
     Table,
@@ -44,7 +42,7 @@ from flightbox.readers.table import (
     local_position,
     resolve_cells,
 )
-from flightbox.readers.ulog_guard import check_ulog
+from flightbox.readers.ulog_guard import check_ulog, parse_ulog
 
 TOPICS = [
     "actuator_motors",
@@ -106,11 +104,12 @@ def read_px4(path: Path, sha256: str, allow_damaged: bool) -> FlightLog:
     if problem and not allow_damaged:
         raise DamagedLogError(f"{path.name}: {problem}")
 
-    noise = io.StringIO()  # pyulog reports corruption by printing
-    with contextlib.redirect_stdout(noise), path.open("rb") as stream:
+    with silenced(), path.open("rb") as stream:
         try:
             # pyulog has no type information: Any stays inside this module
-            ulog: Any = ULog(stream, message_name_filter_list=TOPICS)
+            ulog: Any = parse_ulog(stream, path.name, TOPICS)
+        except LogError:
+            raise
         except Exception as error:
             raise DamagedLogError(
                 f"{path.name}: not a readable ULog file ({type(error).__name__})"

@@ -1,11 +1,12 @@
-"""Checks on a ULog file before the real parser sees it.
+"""Two protections around pyulog, which was not written for untrusted files.
 
 pyulog expands nested array types into Python lists. The size of one array is limited, but
 nesting multiplies, so a file of a few hundred bytes could ask for billions of fields. The
-guard computes the expanded size with plain arithmetic first.
+limit sits inside the parser, at the place where the fields are made. Working out the size
+beforehand would need a second parser that agrees with pyulog on every malformed file.
 
-It also walks the message headers, because pyulog accepts a log that ends in the middle of
-a message without saying so.
+``check_ulog`` walks the message headers, because pyulog accepts a log that ends in the
+middle of a message without saying so.
 
 Format: https://docs.px4.io/main/en/dev_log/ulog_file_format
 """
@@ -13,7 +14,9 @@ Format: https://docs.px4.io/main/en/dev_log/ulog_file_format
 from __future__ import annotations
 
 import struct
-from typing import BinaryIO
+from typing import Any, BinaryIO
+
+from pyulog import ULog
 
 from flightbox.errors import LogError
 
@@ -25,26 +28,21 @@ MAX_FIELDS = 20_000
 MAX_TOTAL_FIELDS = 1_000_000
 """Over all subscriptions, because the parser expands each one separately."""
 
-BASIC_TYPES = frozenset(
-    (
-        *("int8_t", "uint8_t", "int16_t", "uint16_t", "int32_t", "uint32_t"),
-        *("int64_t", "uint64_t", "float", "double", "bool", "char"),
-    )
-)
+MAX_NAME = 256
+"""Characters in one field name and in the path to it. Every expanded field has a copy."""
+
+MAX_DEPTH = 8
+
 KNOWN_TYPES = frozenset(b"FDIMPQARSOLCB")
 SYNC = b"\x2f\x73\x13\x20\x25\x0c\xbb\x12"
 
-type Fields = list[tuple[str, int]]
-
 
 def check_ulog(stream: BinaryIO, name: str) -> str | None:
-    """Return a description of structural damage, or None. Raise if the file is hostile."""
+    """Return a description of structural damage, or None."""
     header = stream.read(HEADER_SIZE)
     if len(header) < HEADER_SIZE or not header.startswith(MAGIC):
         raise LogError(f"{name}: not a ULog file")
     position = HEADER_SIZE
-    formats: dict[str, Fields] = {}
-    subscriptions: list[str] = []
     problem: str | None = None
     while head := stream.read(3):
         if len(head) < 3:
@@ -60,19 +58,41 @@ def check_ulog(stream: BinaryIO, name: str) -> str | None:
         if len(body) < size:
             problem = problem or f"the log is truncated: the message at byte {position} is cut off"
             break
-        if kind == ord("F"):
-            _add_format(formats, body)
-        elif kind == ord("A"):
-            subscriptions.append(body[3:].decode("utf-8", "ignore"))
         position += 3 + size
 
-    total = 0
-    for topic in subscriptions:
-        fields = _expanded_size(topic, formats, 0)
-        total += fields
-        if fields > MAX_FIELDS or total > MAX_TOTAL_FIELDS:
-            raise LogError(f"{name}: refused, message format {topic[:40]!r} expands too far")
     return problem
+
+
+def parse_ulog(stream: BinaryIO, name: str, topics: list[str]) -> Any:
+    """Run pyulog with a limit on the fields it may create. Raise LogError above it."""
+    library: Any = ULog  # no type information
+    total = 0
+
+    class Subscription(library._MessageAddLogged):
+        def _parse_nested_type(self, prefix_str: str, type_name: str, message_formats: Any) -> None:
+            nonlocal total
+            fields: list[tuple[str, int, str]] = message_formats[type_name].fields
+            # Nested types are counted when this method is called for them. The 1 is for the
+            # call itself, a type without any fields can be nested as well.
+            own = 1 + sum(max(size, 1) for kind, size, _ in fields if kind in library._UNPACK_TYPES)
+            total += own
+            self.expanded = getattr(self, "expanded", 0) + own
+            if (
+                self.expanded > MAX_FIELDS
+                or total > MAX_TOTAL_FIELDS
+                or prefix_str.count(".") > MAX_DEPTH
+                or max(len(prefix_str), *(len(field) for _, _, field in fields), 0) > MAX_NAME
+            ):
+                topic = str(self.message_name)[:40]
+                raise LogError(f"{name}: refused, message format {topic!r} expands too far")
+            library._MessageAddLogged._parse_nested_type(
+                self, prefix_str, type_name, message_formats
+            )
+
+    class BoundedULog(library):
+        _MessageAddLogged = Subscription
+
+    return BoundedULog(stream, message_name_filter_list=topics)
 
 
 def _after_next_sync(stream: BinaryIO, position: int) -> int:
@@ -89,32 +109,3 @@ def _after_next_sync(stream: BinaryIO, position: int) -> int:
         position += len(chunk)
         overlap = data[-(len(SYNC) - 1) :]
     return position
-
-
-def _add_format(formats: dict[str, Fields], body: bytes) -> None:
-    name, _, definition = body.decode("utf-8", "ignore").partition(":")
-    fields: Fields = []
-    for item in definition.split(";"):
-        type_name, _, rest = item.split(" ")[0].partition("[")
-        if not type_name:
-            continue
-        digits = rest.partition("]")[0]
-        count = int(digits) if digits.isascii() and digits.isdigit() and len(digits) < 9 else 1
-        fields.append((type_name, max(count, 1)))
-    formats[name] = fields
-
-
-def _expanded_size(name: str, formats: dict[str, Fields], depth: int) -> int:
-    """Number of fields after flattening, or something above MAX_FIELDS.
-
-    Every entry counts as at least one, so the total also limits the work done here.
-    """
-    if depth > 8:
-        return MAX_FIELDS + 1  # too deep, or a type that contains itself
-    total = 0
-    for type_name, count in formats.get(name, []):
-        size = 1 if type_name in BASIC_TYPES else _expanded_size(type_name, formats, depth + 1)
-        total += count * size
-        if total > MAX_FIELDS:
-            break
-    return max(total, 1)

@@ -198,7 +198,7 @@ faults say nothing about recall.
 ```mermaid
 flowchart LR
   BIN["ArduPilot .bin"] --> RA["readers/ardupilot.py<br/>pymavlink"]
-  ULG["PX4 .ulg"] --> G["ulog_guard.py<br/>size and structure"] --> RP["readers/px4.py<br/>pyulog"]
+  ULG["PX4 .ulg"] --> G["ulog_guard.py<br/>structure and limits"] --> RP["readers/px4.py<br/>pyulog"]
   RA & RP --> M["model.py<br/>FlightLog: SI units, one clock"]
   M --> R["rules/<br/>7 modules, 13 checks"]
   T["thresholds.toml"] --> R
@@ -225,7 +225,7 @@ flowchart LR
   out must be a valid result or that one kind of error. They found a crash on logs without flight
   modes, a leaked file handle and a wrong clock when one of two timestamps is corrupt.
 - A ULog file of a few hundred bytes can declare nested types that expand to billions of fields.
-  The guard works out the size with plain arithmetic and refuses before the parser starts. A
+  The limit sits inside the parser, where the fields are made, so no odd spelling gets past it. A
   DataFlash message with a declared length of 0 would keep the parser in place forever and is
   rejected too.
 - Files over 512 MiB are refused. Reading takes about eight times the size of the file in memory.

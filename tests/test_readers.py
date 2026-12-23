@@ -12,6 +12,7 @@ import pytest
 from flightbox.errors import DamagedLogError, LogError
 from flightbox.model import EventKind, FlightLog, FloatArray, Vehicle
 from flightbox.readers import read_log
+from flightbox.readers.quiet import silenced
 from flightbox.synth import dataflash as dataflash_writer
 from flightbox.synth import ulog as ulog_writer
 from flightbox.synth.dataflash import write_dataflash
@@ -304,6 +305,70 @@ def test_ulog_format_bomb_is_refused_quickly(tmp_path: Path) -> None:
     content += _ulog_message("A", struct.pack("<BH", 0, 0) + b"t0")
     with pytest.raises(LogError, match="refused"):
         read_bytes(tmp_path, content, allow_damaged=True)
+
+
+ULOG_START = b"\x55\x4c\x6f\x67\x01\x12\x35\x01" + bytes(8)
+SUBSCRIBE = struct.pack("<BH", 0, 0)
+BOMB = [f"t{level}:t{level + 1}[60000] a;".encode() for level in range(6)]
+
+
+@pytest.mark.parametrize(
+    "size", ["+60000", "6_0000", "00000060000", "\u0666\u0660\u0660\u0660\u0660"]
+)
+def test_ulog_array_size_is_read_like_the_parser_reads_it(tmp_path: Path, size: str) -> None:
+    content = ULOG_START + _ulog_message("B", bytes(40))
+    for level in range(6):
+        content += _ulog_message("F", f"t{level}:t{level + 1}[{size}] a;".encode())
+    content += _ulog_message("F", b"t6:uint64_t timestamp;") + _ulog_message("A", SUBSCRIBE + b"t0")
+    with pytest.raises(LogError, match="refused"):
+        read_bytes(tmp_path, content, allow_damaged=True)
+
+
+def test_ulog_format_bomb_cannot_be_disarmed_later_in_the_file(tmp_path: Path) -> None:
+    """The parser ignores definitions after the first subscription."""
+    content = ULOG_START + _ulog_message("B", bytes(40))
+    for definition in [*BOMB, b"t6:uint64_t timestamp;"]:
+        content += _ulog_message("F", definition)
+    content += _ulog_message("A", SUBSCRIBE + b"t0") + _ulog_message("F", b"t0:uint64_t timestamp;")
+    with pytest.raises(LogError, match="refused"):
+        read_bytes(tmp_path, content, allow_damaged=True)
+
+
+def test_ulog_format_bomb_inside_another_message_is_refused(tmp_path: Path) -> None:
+    """The flags can point the parser at any byte, also into the middle of a message."""
+    start = ULOG_START
+    definitions = b"".join(_ulog_message("F", d) for d in [*BOMB, b"t6:uint64_t timestamp;"])
+    end = _ulog_message("L", bytes(9))
+    hidden_at = len(start) + 3 + 40 + len(definitions) + len(end) + 3
+    flags = bytes(8) + b"\x01" + bytes(7) + struct.pack("<3Q", hidden_at, 0, 0)
+    hidden = _ulog_message("A", SUBSCRIBE + b"t0")
+    content = start + _ulog_message("B", flags) + definitions + end + _ulog_message("I", hidden)
+    with pytest.raises(LogError, match="refused"):
+        read_bytes(tmp_path, content, allow_damaged=True)
+
+
+@pytest.mark.parametrize(
+    "definitions",
+    [
+        pytest.param([*BOMB, b"t6:"], id="nested types without a single field"),
+        pytest.param([b"t0:t0 a;"], id="a type that contains itself"),
+        pytest.param([b"t0:uint8_t[19000] " + b"n" * 60000 + b";"], id="very long names"),
+    ],
+)
+def test_ulog_other_ways_to_expand_are_refused(tmp_path: Path, definitions: list[bytes]) -> None:
+    content = ULOG_START + _ulog_message("B", bytes(40))
+    for definition in definitions:
+        content += _ulog_message("F", definition)
+    content += _ulog_message("A", SUBSCRIBE + b"t0")
+    with pytest.raises(LogError, match="refused"):
+        read_bytes(tmp_path, content, allow_damaged=True)
+
+
+def test_parser_output_is_discarded(capsys: pytest.CaptureFixture[str]) -> None:
+    with silenced():
+        print("noise")
+        print("noise", file=sys.stderr)
+    assert capsys.readouterr() == ("", "")
 
 
 def test_dataflash_message_of_length_zero_does_not_hang(tmp_path: Path) -> None:
