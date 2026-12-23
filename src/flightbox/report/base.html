@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{ policy }}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{% block title %}{% endblock %}</title>
+<style>{{ style }}</style>
+</head>
+<body>
+<main>
+{% block content %}{% endblock %}
+<noscript><p class="note">The charts need JavaScript. Findings and checks are complete without it.</p></noscript>
+<footer>
+<p>flightbox {{ version }}. An aid for maintenance, not an airworthiness approval. A check that finds nothing does not prove that a part is sound.</p>
+</footer>
+</main>
+<script type="application/json" id="data">{{ payload }}</script>
+<script>{{ script }}</script>
+</body>
+</html>

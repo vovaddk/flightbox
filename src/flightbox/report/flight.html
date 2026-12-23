@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% import "macros.html" as macros %}
+{% block title %}{{ log.name }} - flight report{% endblock %}
+{% block content %}
+<header class="page">
+<h1>{{ log.name }}</h1>
+<p class="verdict">{{ macros.status(verdicts[d.verdict][0], verdicts[d.verdict][1]) }}</p>
+<dl class="facts">
+<div><dt>Autopilot</dt><dd>{{ firmware_names[log.firmware.value] }}{{ " " ~ firmware_version if firmware_version else "" }}</dd></div>
+<div><dt>Started</dt><dd>{{ log.start_utc.strftime("%Y-%m-%d %H:%M UTC") if log.start_utc else "not in the log" }}</dd></div>
+<div><dt>In the air</dt><dd>{{ log.flight_time | clock }} min</dd></div>
+<div><dt>Log length</dt><dd>{{ log.duration | clock }} min</dd></div>
+<div><dt>Checks run</dt><dd>{{ check_count - d.skipped | length }} of {{ check_count }}</dd></div>
+</dl>
+{% if log.damaged %}
+<p class="note strong">The log file is damaged. This report only covers the part that could be read.</p>
+{% endif %}
+</header>
+
+<section aria-labelledby="findings">
+<h2 id="findings">Findings</h2>
+{% for f in d.findings %}
+<article class="finding">
+<h3>{{ macros.status(f.severity.value, f.severity.value | capitalize) }} {{ f.title }}</h3>
+<p>{{ f.summary }}</p>
+<p><strong>What to do:</strong> {{ f.advice }}</p>
+<div class="table" tabindex="0" role="region" aria-label="Evidence: {{ f.title }}">
+<table>
+<thead><tr><th scope="col">Evidence</th><th scope="col">Measured</th><th scope="col">Limit</th><th scope="col">Source of the limit</th></tr></thead>
+<tbody>
+{% for e in f.evidence %}
+<tr><th scope="row">{{ e.name }}</th><td>{{ e | evidence_value }}</td>
+{% if e.limit %}
+<td>{{ e.limit | limit_value }}</td>
+<td>{% if e.limit.basis == "documented" %}<a href="{{ e.limit.source }}" rel="noreferrer">Documented</a>{% elif e.limit.basis == "estimate" %}Own estimate{% else %}Your configuration{% endif %}</td>
+{% else %}
+<td></td><td></td>
+{% endif %}
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+<button type="button" class="show" data-start="{{ f.start }}" data-end="{{ f.end }}" hidden>Show {{ f.start | clock }} to {{ f.end | clock }} in the charts</button>
+</article>
+{% else %}
+<p>None of the checks that ran found a problem.</p>
+{% endfor %}
+</section>
+
+<section aria-labelledby="charts" class="charts" data-group="flight" hidden>
+<h2 id="charts">Timeline and charts</h2>
+<p class="hint">Point at a chart, or tap it, to read all of them at the same moment. Drag with the mouse to zoom in. With the keyboard, focus a chart and use the arrow keys.</p>
+</section>
+
+<section aria-labelledby="checks">
+<h2 id="checks">All checks</h2>
+<ul class="checks">
+{% for f in d.findings %}
+<li>{{ macros.status(f.severity.value, "Finding") }} <code>{{ f.check }}</code> {{ f.title }}</li>
+{% endfor %}
+{% for c in d.passed %}
+<li>{{ macros.status("good", "Passed") }} <code>{{ c }}</code></li>
+{% endfor %}
+{% for c, reason in d.skipped.items() %}
+<li>{{ macros.status("unknown", "Not run") }} <code>{{ c }}</code> {{ reason }}</li>
+{% endfor %}
+</ul>
+{% if log.notes %}
+<h3>Notes from reading the log</h3>
+<ul>{% for n in log.notes %}<li>{{ n }}</li>{% endfor %}</ul>
+{% endif %}
+<p class="file">SHA-256 of the log: <code>{{ log.sha256 }}</code></p>
+</section>
+{% endblock %}

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% import "macros.html" as macros %}
+{% block title %}Fleet history{% endblock %}
+{% block content %}
+<header class="page"><h1>Fleet history</h1></header>
+{% for h in histories %}
+<section aria-labelledby="h{{ loop.index }}">
+<h2 id="h{{ loop.index }}">{{ h.kind | capitalize }} {{ h.id }}</h2>
+<p>{{ h.flights | length }} flights, {{ (h.flights | sum(attribute="flight_time")) | clock }} min in the air.
+Last flight: {{ macros.status(verdicts[h.flights[-1].verdict][0], verdicts[h.flights[-1].verdict][1]) }}</p>
+<ul class="trends">
+{% for t in h.trends %}
+<li>{{ macros.status("critical" if t.over_limit else "warning" if t.worsening else "good" if t.values | length >= 6 else "unknown", t.title) }} {{ t | trend }}</li>
+{% endfor %}
+</ul>
+<div class="charts" data-group="group-{{ loop.index0 }}" hidden></div>
+<details>
+<summary>Flights</summary>
+<div class="table" tabindex="0" role="region" aria-label="Flights of {{ h.kind }} {{ h.id }}">
+<table>
+<thead><tr><th scope="col">Flight</th><th scope="col">Date</th><th scope="col">In the air</th><th scope="col">Findings</th></tr></thead>
+<tbody>
+{% for f in h.flights %}
+<tr><th scope="row">{{ loop.index }}. {{ f.name }}</th><td>{{ (f.start_utc or "unknown")[:10] }}</td><td>{{ f.flight_time | clock }} min</td>
+<td>{% for severity, title, summary in f.findings %}{{ title }}{{ ", " if not loop.last }}{% else %}None{% endfor %}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+</details>
+</section>
+{% endfor %}
+{% endblock %}

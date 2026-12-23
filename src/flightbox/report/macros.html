@@ -1,0 +1,8 @@
+{% macro status(kind, label) %}
+<span class="status {{ kind }}"><svg viewBox="0 0 16 16" aria-hidden="true">
+{%- if kind == "critical" %}<path d="M5 1h6l4 4v6l-4 4H5l-4-4V5z"/><path class="ink" d="M8 4v5M8 11.2v.6"/>
+{%- elif kind == "warning" %}<path d="M8 1.2 15.4 14.5H.6z"/><path class="ink dark" d="M8 6v4M8 12v.6"/>
+{%- elif kind == "good" %}<circle cx="8" cy="8" r="7"/><path class="ink" d="m4.8 8.3 2.2 2.2 4.2-4.6"/>
+{%- else %}<circle cx="8" cy="8" r="7"/><path class="ink" d="M4.8 8h6.4"/>
+{%- endif %}</svg>{{ label }}</span>
+{% endmacro %}
