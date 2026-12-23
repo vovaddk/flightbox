@@ -72,9 +72,10 @@ def parse_ulog(stream: BinaryIO, name: str, topics: list[str]) -> Any:
         def _parse_nested_type(self, prefix_str: str, type_name: str, message_formats: Any) -> None:
             nonlocal total
             fields: list[tuple[str, int, str]] = message_formats[type_name].fields
-            # Nested types are counted when this method is called for them. The 1 is for the
-            # call itself, a type without any fields can be nested as well.
-            own = 1 + sum(max(size, 1) for kind, size, _ in fields if kind in library._UNPACK_TYPES)
+            # The size of a nested type is counted when this method is called for it. Its entry
+            # here and the call itself cost 1 each, so that all work done has a price.
+            basic = library._UNPACK_TYPES
+            own = 1 + sum(max(size, 1) if kind in basic else 1 for kind, size, _ in fields)
             total += own
             self.expanded = getattr(self, "expanded", 0) + own
             if (

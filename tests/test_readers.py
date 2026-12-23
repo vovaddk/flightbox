@@ -364,6 +364,16 @@ def test_ulog_other_ways_to_expand_are_refused(tmp_path: Path, definitions: list
         read_bytes(tmp_path, content, allow_damaged=True)
 
 
+def test_ulog_many_subscriptions_to_a_long_broken_format_are_refused(tmp_path: Path) -> None:
+    """Each one fails at the first unknown type, but only after its long definition was read."""
+    content = (
+        ULOG_START + _ulog_message("B", bytes(40)) + _ulog_message("F", b"t0:" + b"e x;" * 16000)
+    )
+    content += _ulog_message("A", SUBSCRIBE + b"t0") * 100
+    with pytest.raises(LogError, match="refused"):
+        read_bytes(tmp_path, content, allow_damaged=True)
+
+
 def test_parser_output_is_discarded(capsys: pytest.CaptureFixture[str]) -> None:
     with silenced():
         print("noise")
