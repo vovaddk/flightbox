@@ -1,5 +1,7 @@
 # flightbox
 
+[![CI](https://github.com/vovaddk/flightbox/actions/workflows/ci.yml/badge.svg)](https://github.com/vovaddk/flightbox/actions/workflows/ci.yml)
+
 **Post-flight diagnostics for unmanned aircraft. Reads an ArduPilot or PX4 flight log and tells the maintenance crew what went wrong, or is about to.**
 
 flightbox turns a log into a short list of findings. Each one has a severity, the time range,
@@ -33,6 +35,8 @@ than the screen.
 You need [uv](https://docs.astral.sh/uv/).
 
 ```sh
+git clone https://github.com/vovaddk/flightbox.git
+cd flightbox
 uv sync
 uv run flightbox demo demo
 ```
